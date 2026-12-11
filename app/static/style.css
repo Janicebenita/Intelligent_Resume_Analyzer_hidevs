@@ -787,6 +787,12 @@ footer p {
   color: var(--muted);
   margin: 0;
 }
+footer .author-credit {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
 [hidden] {
   display: none !important;
 }
