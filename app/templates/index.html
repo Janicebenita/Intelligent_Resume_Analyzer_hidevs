@@ -75,11 +75,12 @@
                 <p>Choose the requirements before reviewing the resume.</p>
               </div>
             </div>
-            <details class="jd-import">
+            <details class="jd-import" open>
               <summary>↥ Upload or paste a job description</summary>
               <p class="field-help">
-                Extract a draft, review its source evidence, then apply it to the role below. PDF,
-                DOCX or TXT · up to 2 MiB. English text only; scanned PDFs need external OCR.
+                Upload or paste your JD, then select Extract JD fields to review and apply it. If
+                you select Analyze first, we prepare the role for review before scoring. PDF, DOCX
+                or TXT · up to 2 MiB. English text only; scanned PDFs need external OCR.
               </p>
               <label for="jd-file" class="file-label"
                 >↑ Choose JD document<input
@@ -123,20 +124,20 @@
               placeholder="e.g. Backend Python Engineer"
               minlength="2"
               maxlength="120"
-              required
             />
             <label for="requirements"
-              >Skills &amp; priorities <span class="label-note">one per line</span></label
+              >Skills &amp; priorities
+              <span class="label-note">editable after JD extraction</span></label
             ><textarea
               id="requirements"
               rows="6"
               placeholder="Python | required | 3&#10;FastAPI | required | 2&#10;Docker | preferred | 1"
-              required
             ></textarea>
             <p class="field-help">
-              Format: skill | required or preferred | weight (1–10). A larger weight allocates more
-              points. Marking a skill required flags gaps; it does not change its weight. Use OR for
-              alternatives, for example Java OR Python. An OR group earns credit once.
+              For manual entry: skill | required or preferred | weight (1–10). Pasted JD text is
+              also accepted here and converted into a draft for review. A larger weight allocates
+              more points. Marking a skill required flags gaps; it does not change its weight. Use
+              OR for alternatives, for example Java OR Python. An OR group earns credit once.
             </p>
             <div class="form-row">
               <div>

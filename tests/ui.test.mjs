@@ -169,3 +169,78 @@ test("server validation is shown as escaped text",async()=>{
   assert.equal(doc.getElementById("error").querySelector("img"),null);
   assert.match(doc.getElementById("error").textContent,/<img/);dom.window.close();
 });
+
+const submit = (doc) => doc.getElementById("analysis-form").dispatchEvent(
+  new doc.defaultView.Event("submit", { cancelable: true }),
+);
+
+for (const source of ["jd-text", "requirements", "jd-file"]) {
+  test(`${source} prepares a JD before analysis and preserves the uploaded resume and reviewed weights`, async () => {
+    const calls = [];
+    const dom = setup(async (url, options) => {
+      calls.push(url);
+      if (url === "/api/job/extract") {
+        if (source === "jd-file") assert.equal(options.body.get("file").name, "job.txt");
+        else assert.match(options.body.get("text"), /Required skills: Java or Python/);
+        return { ok: true, json: async () => ({ draft: jdDraft }) };
+      }
+      const job = JSON.parse(options.body.get("job_json"));
+      assert.equal(job.requirements[0].weight, 7);
+      assert.equal(options.body.get("file").name, "resume.txt");
+      return { ok: true, json: async () => result };
+    });
+    const doc = dom.window.document;
+    const file = new dom.window.File(["Alex Morgan"], "resume.txt");
+    Object.defineProperty(doc.getElementById("resume-file"), "files", { value: [file] });
+    if (source === "jd-file") {
+      Object.defineProperty(doc.getElementById(source), "files", {
+        value: [new dom.window.File(["Required skills: Java or Python"], "job.txt")],
+      });
+    } else doc.getElementById(source).value = "Role: Software Engineering Trainee\nRequired skills: Java or Python";
+    assert.equal(doc.getElementById("job-title").required, false);
+    assert.equal(doc.getElementById("requirements").required, false);
+    submit(doc); await settle();
+    assert.deepEqual(calls, ["/api/job/extract"]);
+    assert.equal(doc.getElementById("error").hidden, true);
+    assert.match(doc.getElementById("status").textContent, /Review.*again/);
+    assert.equal(doc.getElementById("resume-file").files[0], file);
+    doc.getElementById("requirements").value = "Java OR Python | required | 7";
+    submit(doc); await settle();
+    assert.deepEqual(calls, ["/api/job/extract", "/api/analyze"]);
+    assert.equal(doc.getElementById("report-output").hidden, false);
+    dom.window.close();
+  });
+}
+
+test("changing JD invalidates the applied draft and requires a fresh review", async () => {
+  let calls = 0;
+  const dom = setup(async (url) => {
+    assert.equal(url, "/api/job/extract"); calls++;
+    return { ok: true, json: async () => ({ draft: jdDraft }) };
+  });
+  const doc = dom.window.document;
+  doc.getElementById("jd-text").value = "Required skills: Python";
+  submit(doc); await settle();
+  doc.getElementById("jd-text").value = "Required skills: Java";
+  doc.getElementById("jd-text").dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  submit(doc); await settle();
+  assert.equal(calls, 2);
+  assert.equal(doc.getElementById("report-output").hidden, true);
+  dom.window.close();
+});
+
+test("no extracted skills cannot silently produce an analysis", async () => {
+  let calls = 0;
+  const dom = setup(async (url) => {
+    calls++; assert.equal(url, "/api/job/extract");
+    return { ok: true, json: async () => ({ draft: { ...jdDraft, requirements: [] } }) };
+  });
+  const doc = dom.window.document;
+  doc.getElementById("jd-text").value = "Join our team";
+  submit(doc); await settle();
+  assert.match(doc.getElementById("status").textContent, /No supported skills/);
+  submit(doc); await settle();
+  assert.equal(calls, 1);
+  assert.match(doc.getElementById("error").textContent, /at least one skill/);
+  dom.window.close();
+});

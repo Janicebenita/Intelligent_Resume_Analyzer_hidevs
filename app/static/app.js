@@ -1,7 +1,7 @@
 /* UI coordinates inputs and safe rendering; the Python engine owns every score. */
 "use strict";
 const byId = (id) => document.getElementById(id);
-const state = { report: null, busy: false, draft: null };
+const state = { report: null, busy: false, draft: null, jdApplied: false };
 const controls = ["analyze-button", "load-demo", "import-file"];
 
 function clearResult() {
@@ -34,6 +34,7 @@ function setBusy(busy, message = "") {
 
 function clearDraft() {
   state.draft = null;
+  state.jdApplied = false;
   byId("jd-draft").hidden = true;
   byId("apply-jd").disabled = true;
 }
@@ -44,7 +45,11 @@ byId("jd-file").addEventListener("change", () => {
   byId("jd-file-name").textContent = file ? file.name : "No JD selected";
   if (file) byId("jd-text").value = "";
 });
-byId("jd-text").addEventListener("input", clearDraft);
+byId("jd-text").addEventListener("input", () => {
+  clearDraft();
+  byId("jd-file").value = "";
+  byId("jd-file-name").textContent = "No JD selected";
+});
 
 function requirementLines(requirements) {
   return requirements.map((r) => `${r.skill} | ${r.importance} | ${r.weight}`).join("\n");
@@ -60,30 +65,34 @@ function safeList(id, lines) {
   });
 }
 
+async function extractDraft(text = byId("jd-text").value, file = byId("jd-file").files[0]) {
+  if (file && file.size > 2 * 1024 * 1024) throw new Error("Maximum JD file size is 2 MiB.");
+  const data = new FormData();
+  data.set("text", text);
+  if (file) data.set("file", file);
+  const { draft } = await (
+    await request("/api/job/extract", { method: "POST", body: data })
+  ).json();
+  state.draft = draft;
+  byId("jd-draft-summary").textContent =
+    `${draft.title} · Minimum years: ${draft.minimum_years} · Experience points: ${draft.experience_weight}`;
+  byId("jd-draft-skills").textContent =
+    requirementLines(draft.requirements) || "Add requirements manually after applying.";
+  safeList("jd-warnings", draft.warnings);
+  safeList(
+    "jd-evidence",
+    draft.fields.map((f) => `${f.field}: ${f.value} — L${f.evidence.line}: ${f.evidence.text}`),
+  );
+  byId("jd-draft").hidden = false;
+  return draft;
+}
+
 byId("extract-jd").addEventListener("click", async () => {
   if (state.busy) return;
   clearDraft();
   setBusy(true, "Extracting a JD draft for your review…");
   try {
-    const file = byId("jd-file").files[0];
-    if (file && file.size > 2 * 1024 * 1024) throw new Error("Maximum JD file size is 2 MiB.");
-    const data = new FormData();
-    data.set("text", byId("jd-text").value);
-    if (file) data.set("file", file);
-    const { draft } = await (
-      await request("/api/job/extract", { method: "POST", body: data })
-    ).json();
-    state.draft = draft;
-    byId("jd-draft-summary").textContent =
-      `${draft.title} · Minimum years: ${draft.minimum_years} · Experience points: ${draft.experience_weight}`;
-    byId("jd-draft-skills").textContent =
-      requirementLines(draft.requirements) || "Add requirements manually after applying.";
-    safeList("jd-warnings", draft.warnings);
-    safeList(
-      "jd-evidence",
-      draft.fields.map((f) => `${f.field}: ${f.value} — L${f.evidence.line}: ${f.evidence.text}`),
-    );
-    byId("jd-draft").hidden = false;
+    await extractDraft();
     setBusy(false, "JD draft ready. Review the fields and source evidence before applying.");
   } catch (error) {
     setBusy(false);
@@ -91,14 +100,19 @@ byId("extract-jd").addEventListener("click", async () => {
   }
 });
 
-byId("apply-jd").addEventListener("click", () => {
-  if (state.busy || !state.draft) return;
+function applyDraft() {
   const draft = state.draft;
   byId("job-title").value = draft.title;
   byId("requirements").value = requirementLines(draft.requirements);
   byId("minimum-years").value = draft.minimum_years;
   byId("experience-weight").value = draft.experience_weight;
+  state.jdApplied = true;
   clearResult();
+}
+
+byId("apply-jd").addEventListener("click", () => {
+  if (state.busy || !state.draft) return;
+  applyDraft();
   byId("status").textContent = "JD draft applied. Review/edit the role, then analyze the resume.";
 });
 
@@ -134,6 +148,9 @@ function renderResult(result) {
 byId("load-demo").addEventListener("click", async () => {
   if (state.busy) return;
   clearDraft();
+  byId("jd-text").value = "";
+  byId("jd-file").value = "";
+  byId("jd-file-name").textContent = "No JD selected";
   clearResult();
   setBusy(true, "Loading the authored synthetic example…");
   try {
@@ -167,6 +184,34 @@ byId("analysis-form").addEventListener("submit", async (event) => {
   clearResult();
   setBusy(true, "Extracting document evidence and calculating the disclosed rubric…");
   try {
+    const rawRequirements = byId("requirements").value.trim();
+    const pendingJd =
+      !state.jdApplied && (byId("jd-text").value.trim() || byId("jd-file").files[0]);
+    // A prose JD is not a malformed weighted rubric. Prepare a reviewable draft
+    // instead of exposing pipe syntax or silently scoring guessed priorities.
+    const proseInSkills = rawRequirements && !rawRequirements.includes("|");
+    if (pendingJd || proseInSkills) {
+      if (pendingJd) {
+        if (!state.draft) await extractDraft();
+      } else {
+        byId("jd-text").value = rawRequirements;
+        byId("jd-file").value = "";
+        byId("jd-file-name").textContent = "No JD selected";
+        await extractDraft(rawRequirements, null);
+      }
+      applyDraft();
+      byId("jd-text").closest("details").open = true;
+      setBusy(
+        false,
+        state.draft.requirements.length
+          ? "JD fields prepared. Review the extracted skills, weights and warnings, then select Analyze role alignment again. Your resume is still attached."
+          : "No supported skills found in the JD. Add skills and priorities below before analyzing; review the extraction warnings.",
+      );
+      byId("requirements").focus();
+      return;
+    }
+    if (!rawRequirements)
+      throw new Error("Upload or paste a job description above, or add at least one skill below.");
     const requirements = byId("requirements")
       .value.split("\n")
       .filter((line) => line.trim())
@@ -178,7 +223,7 @@ byId("analysis-form").addEventListener("submit", async (event) => {
           !/^([1-9]|10)$/.test(parts[2])
         ) {
           throw new Error(
-            `Requirement line ${index + 1}: use skill | required or preferred | weight 1–10.`,
+            `Requirement line ${index + 1}: enter, for example, Python | required | 3 (weight 1–10). For a full job description, use Upload or paste a job description above.`,
           );
         }
         const alternatives = parts[0].split(/\s+OR\s+/i).map((term) => term.trim());
