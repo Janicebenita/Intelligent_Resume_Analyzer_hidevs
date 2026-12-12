@@ -262,6 +262,36 @@
         </section>
       </div>
       <details {% if standalone %}open{% endif %}>
+        <summary>All detected skills &amp; extracted resume text</summary>
+        <p>
+          Skills below include matches outside this job's rubric. Certification or course mentions
+          are retained as mentions; they do not prove practical use. The strongest detected evidence
+          determines each skill's classification.
+        </p>
+        <ul>
+          {% for skill in report.resume.skills if skill.status != 'not_found' %}
+          <li>
+            <b>{{ skill.skill }}</b> — {{ skill.status|replace('_', ' ') }} {% for e in
+            skill.evidence %}<span class="evidence"
+              >L{{ e.line }} · {{ e.section }} — {{ e.text }}</span
+            >{% endfor %}
+          </li>
+          {% endfor %}
+        </ul>
+        <p>
+          Review the complete extracted text against the original file. Images, scanned pages,
+          unusual reading order and unsupported wording may need manual correction. Only configured
+          job skills contribute to the score. Unknown skill names can be added to the role for exact
+          text matching; unrelated tools are not assumed equivalent.
+        </p>
+        {% if report.resume.extracted_text %}
+        <pre style="white-space: pre-wrap; overflow-wrap: anywhere">
+{{ report.resume.extracted_text }}</pre>
+        {% else %}
+        <p>This older saved report does not contain the complete extracted text.</p>
+        {% endif %}
+      </details>
+      <details {% if standalone %}open{% endif %}>
         <summary>Employment calculation &amp; extracted contact details</summary>
         <p>Contact fields are excluded from scoring. Confirm extraction before use.</p>
         <p>

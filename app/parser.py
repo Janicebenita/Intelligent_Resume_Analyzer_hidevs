@@ -79,28 +79,113 @@ LEARNING = re.compile(
 )
 NEGATION = re.compile(r"\b(?:no|not|without|lack(?:ing)?|never)\b", re.I)
 ACTION = re.compile(
-    r"\b(?:built|developed|implemented|deployed|designed|maintained|automated|analyzed|"
-    r"led|created|tested|used|optimized|managed|delivered|processed|integrated|"
-    r"connected|performed|debugged)\b",
+    r"\b(?:built|develop(?:ed|ing)?|implement(?:ed|ing)?|deploy(?:ed|ing)?|design(?:ed|ing)?|"
+    r"maintain(?:ed|ing)?|automat(?:e|ed|ing)|analys(?:e|ed|ing)|analyz(?:e|ed|ing)|"
+    r"led|creat(?:e|ed|ing)|test(?:ed|ing)?|us(?:e|ed)|optimi[sz](?:e|ed|ing)|"
+    r"manag(?:e|ed|ing)|deliver(?:ed|ing)?|process(?:ed|ing)?|integrat(?:e|ed|ing)|"
+    r"connect(?:ed|ing)?|perform(?:ed|ing)?|debug(?:ged|ging)?|clean(?:ed|ing)?|"
+    r"visuali[sz](?:e|ed|ing)|query|queried|transform(?:ed|ing)?)\b",
     re.I,
 )
 
 
+def section_heading(text: str) -> str | None:
+    """Recognise bounded heading phrases, not arbitrary sentences containing keywords."""
+    heading = text.casefold().strip(" #*:–—-\t")
+    for section, names in SECTIONS.items():
+        if heading in names:
+            return section
+    if len(heading) > 100 or len(heading.split()) > 12:
+        return None
+    if re.search(r"[.!?;]|\d|\b(?:using|with|at|for|built|developed|completed)\b", heading):
+        return None
+    if re.search(
+        r"\b(?:internships?|employment|work experience|professional experience)$", heading
+    ):
+        return "experience"
+    if re.fullmatch(
+        r"(?:paid[- ]client|client|freelance|professional) software development", heading
+    ):
+        return "experience"
+    if re.search(r"\bprojects?(?:\s*(?:&|and)\s*external client work)?$", heading):
+        return "projects"
+    if re.search(
+        r"\b(?:certifications?|certificates?|courses?|training)"
+        r"(?:\s*(?:&|and)\s*technical learning)?$",
+        heading,
+    ):
+        return "certifications"
+    if re.search(r"\b(?:skills|competencies|toolkit|technologies)$", heading):
+        return "skills"
+    if re.search(r"\b(?:education|qualifications)$", heading):
+        return "education"
+    if re.search(r"\b(?:summary|profile|objective)$", heading):
+        return "summary"
+    if re.search(r"\b(?:publications|recognition|achievements|awards|assessments)$", heading):
+        return "other"
+    return None
+
+
 def annotated_lines(text: str) -> list[Evidence]:
-    """Retain original 1-based line numbers while detecting standard section headers."""
+    """Retain source lines and recognise custom and inline section headings."""
     section = "header"
     lines = []
     for number, raw in enumerate(text.splitlines(), 1):
         line = " ".join(raw.split()).strip("• \t")
         if not line:
             continue
-        heading = line.casefold().strip(": ")
-        for key, names in SECTIONS.items():
-            if heading in names:
-                section = key
-                break
+        detected = section_heading(line)
+        if detected is None and ":" in line:
+            detected = section_heading(line.split(":", 1)[0])
+        if detected:
+            section = detected
+        elif all(
+            (
+                number > 1,
+                line.isupper(),
+                2 <= len(line.split()) <= 10,
+                re.fullmatch(r"[A-Z &/-]{8,}", line) is not None,
+                not EMAIL.search(line),
+                not ACTION.search(line),
+            )
+        ):
+            # An unfamiliar heading must not let previous employment context leak
+            # into unrelated dates or qualifications. Still scan its text for skills.
+            section = "other"
         lines.append(Evidence(line=number, text=line, section=section))
     return lines
+
+
+def evidence_blocks(text: str, lines: list[Evidence]) -> list[list[Evidence]]:
+    """Join conservative physical-line continuations; retain every original reference."""
+    raw = text.splitlines()
+    blocks: list[list[Evidence]] = []
+    for line in lines:
+        if not blocks:
+            blocks.append([line])
+            continue
+        previous = blocks[-1][-1]
+        boundary = any(
+            (
+                previous.section != line.section,
+                previous.line == 1,
+                previous.line + 1 != line.line,
+                section_heading(line.text) is not None,
+                section_heading(previous.text) is not None,
+                re.match(r"\s*(?:[•●▪*\-]|\d+[.)])\s+", raw[line.line - 1]) is not None,
+                re.search(r"[.!?;:]$", previous.text) is not None,
+                ":" in line.text,
+                RANGE.search(line.text) is not None,
+                SHARED_YEAR_RANGE.search(line.text) is not None,
+                len(blocks[-1]) >= 8,
+                sum(len(item.text) for item in blocks[-1]) > 2000,
+            )
+        )
+        if boundary:
+            blocks.append([line])
+        else:
+            blocks[-1].append(line)
+    return blocks
 
 
 def extract_name(lines: list[Evidence]) -> str | None:
@@ -123,17 +208,22 @@ def extract_name(lines: list[Evidence]) -> str | None:
     return None
 
 
-def extract_skill(skill: str, lines: list[Evidence]) -> SkillEvidence:
+def extract_skill(skill: str, blocks: list[list[Evidence]]) -> SkillEvidence:
     """Evidence strength: action in experience/projects > mention > learning/negated."""
     pattern = skill_pattern(skill)
     found: dict[str, list[Evidence]] = {}
-    for line in lines:
-        # Exclude contact/header and education dates from skills evidence.
-        if line.section == "header":
+    for block in blocks:
+        line = block[0]
+        content = " ".join(item.text for item in block)
+        # Scan all sections, including certifications and unrecognised headings.
+        # Contact details and the name alone cannot establish a skill.
+        content = EMAIL.sub(" ", content)
+        content = re.sub(r"(?:https?://|www\.|github\.com/|linkedin\.com/)\S+", " ", content)
+        if line.line == 1 and line.section == "header":
             continue
-        for match in pattern.finditer(line.text):
+        for match in pattern.finditer(content):
             # Bound negation to the same short clause, preventing unrelated skill leakage.
-            context = re.split(r";|\.(?=\s|$)|\bbut\b", line.text[: match.start()], flags=re.I)[-1][
+            context = re.split(r";|\.(?=\s|$)|\bbut\b", content[: match.start()], flags=re.I)[-1][
                 -400:
             ]
             # A shared marker applies to a comma-separated skill list. A later
@@ -158,10 +248,10 @@ def extract_skill(skill: str, lines: list[Evidence]) -> SkillEvidence:
                 status = "evidenced"
             else:
                 status = "mentioned"
-            found.setdefault(status, []).append(line)
+            found.setdefault(status, []).extend(block)
     for status in ("evidenced", "mentioned", "learning", "negated"):
         if status in found:
-            evidence = list({item.line: item for item in found[status]}.values())[:3]
+            evidence = list({item.line: item for item in found[status]}.values())
             return SkillEvidence(skill=canonical(skill), status=status, evidence=evidence)  # type: ignore[arg-type]
     return SkillEvidence(skill=canonical(skill), status="not_found")
 
@@ -209,6 +299,11 @@ def parse_resume(
     text = validate_text(unicodedata.normalize("NFKC", text))
     lines = annotated_lines(text)
     warnings: list[str] = []
+    if source_type == "pdf":
+        warnings.append(
+            "PDF extraction reads embedded text, not text inside images. Review the complete "
+            "extracted text against the original PDF, including reading order and missing content."
+        )
     if "\ufffd" in text:
         warnings.append(
             "Some PDF characters could not be decoded. Verify names and date separators "
@@ -229,12 +324,14 @@ def parse_resume(
             item.model_copy(update={"section": "summary"}) if item.line > 2 else item
             for item in lines
         ]
+    blocks = evidence_blocks(text, lines)
     skills = [
-        extract_skill(skill, lines)
+        extract_skill(skill, blocks)
         for skill in dict.fromkeys(list(ALIASES) + [canonical(skill) for skill in extra_skills])
     ]
     employment: list[Employment] = []
-    for item in lines:
+    for block in blocks:
+        item = block[0].model_copy(update={"text": " ".join(line.text for line in block)})
         if item.section != "experience":
             continue
         tokens = [(match["start"], match["end"]) for match in RANGE.finditer(item.text)]
@@ -288,4 +385,5 @@ def parse_resume(
         source_type=source_type,
         source_sha256=hashlib.sha256(text.encode()).hexdigest(),
         line_count=len(text.splitlines()),
+        extracted_text=text,
     )

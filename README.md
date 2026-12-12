@@ -128,6 +128,12 @@ The public web application deliberately keeps no shared server-side report libra
 
 ### 🧮 Scoring specification
 
+**Parser release 1.2:** Custom internship, paid-client and project headings are recognised by bounded heading families. Physical lines are joined conservatively within a statement, preserving their original line references. Bullets, blank lines, headings and completed sentences stop continuation so action/negation evidence does not leak into unrelated entries. British and American action spellings are supported. Skill mentions in certifications, education, summaries and other sections remain visible; course completion alone does not establish practical use.
+
+Open **All detected skills & extracted resume text** in a report to inspect matches outside the job rubric and compare the complete extracted text against the original. JSON and HTML exports now include this text and therefore contain more personal information; store them privately. Older saved reports remain readable without the new text field. The catalog and explicit custom job terms bound automatic skill matching: this release does not promise arbitrary synonym recognition, OCR, or perfect extraction from every layout.
+
+Try the fictional [custom-headings and wrapped-lines resume](docs/examples/custom-headings-resume.txt) with Excel, SQL and Python at equal weights and zero experience points. The expected score is 100 with three dated internship months as of December 2026. This narrow regression example does not establish general parsing accuracy.
+
 Let `E` be the experience budget (0–50), `wᵢ` each skill weight (1–10), and `fᵢ` the evidence factor:
 
 | Text evidence | Factor | Meaning |

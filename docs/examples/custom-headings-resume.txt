@@ -1,0 +1,18 @@
+CASEY BLAKE
+casey@example.com
+TECHNICAL SKILLS
+Excel, Python, SQL
+PAID-CLIENT SOFTWARE DEVELOPMENT
+Delivered a management platform with searchable registers,
+operational dashboards and Excel reporting.
+TECHNICAL INTERNSHIPS
+Example Labs | Mar-May 2026
+Analysed inspection records using Python and SQL
+for analytical reporting.
+SELECTED DATA ANALYTICS & DASHBOARD PROJECTS
+Built a reporting pipeline using
+Python and SQL.
+CERTIFICATIONS & TECHNICAL LEARNING
+Python for Data Science
+
+This is an authored fictional resume for testing, not a real candidate.

@@ -116,6 +116,7 @@ class Resume(Model):
     source_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     source_type: str
     line_count: int = Field(ge=1, le=100_000)
+    extracted_text: str = Field(default="", max_length=100_000)
 
     @model_validator(mode="after")
     def consistent_evidence(self) -> Self:
@@ -145,7 +146,7 @@ class MatchRow(Model):
 
 class Analysis(Model):
     schema_version: Literal["1.0"] = "1.0"
-    algorithm_version: Literal["rolelens-1.0", "rolelens-1.1"] = "rolelens-1.1"
+    algorithm_version: Literal["rolelens-1.0", "rolelens-1.1", "rolelens-1.2"] = "rolelens-1.2"
     id: str = Field(pattern=r"^[a-f0-9]{32}$")
     created_at: datetime
     as_of: date

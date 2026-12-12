@@ -85,7 +85,8 @@ def test_html_escapes_candidate_and_job_content(report):
     assert "&lt;script&gt;" in html
     assert "<!doctype html>" in html
     assert report.id in html and "SHA-256" in html
-    assert html.count("<details open>") == 2
+    assert html.count("<details open>") == 3
+    assert "All detected skills" in html
 
 
 def test_csv_neutralizes_formulas(report):
